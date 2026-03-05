@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JCK Decoder</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #eef2f6;
+    --surface: #ffffff;
+    --surface2: #dde5ee;
+    --border: #c8d6e3;
+    --accent: #5b8db8;
+    --accent2: #8ab4d4;
+    --accent3: #4a9e8a;
+    --text: #2c3e50;
+    --text-muted: #8fa3b5;
+    --danger: #e07070;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg); color: var(--text);
+    height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 50% 40% at 15% 15%, rgba(91,141,184,0.10) 0%, transparent 60%),
+      radial-gradient(ellipse 40% 50% at 85% 85%, rgba(138,180,212,0.08) 0%, transparent 60%);
+    pointer-events: none; z-index: 0;
+  }
+
+  .page { display: none; flex-direction: column; height: 100vh; }
+  .page.active { display: flex; }
+
+  /* HEADER */
+  header {
+    z-index: 10; padding: 14px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(238,242,246,0.95); backdrop-filter: blur(20px); flex-shrink: 0;
+  }
+
+  .logo {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    font-family: 'Space Mono', monospace; font-weight: 700; font-size: 11px;
+    color: white; flex-shrink: 0;
+  }
+
+  .header-text h1 { font-family: 'Space Mono', monospace; font-size: 14px; font-weight: 700; }
+  .header-text p { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+  .header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .online { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--accent3); font-family: 'Space Mono', monospace; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent3); animation: blink 2s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* Language toggle — floating pill */
+  .lang-toggle {
+    position: fixed; bottom: 80px; right: 18px;
+    display: flex; border: 1px solid var(--border); border-radius: 20px; overflow: hidden;
+    background: var(--surface);
+    box-shadow: 0 2px 12px rgba(91,141,184,0.18);
+    z-index: 100;
+  }
+  .lang-btn {
+    padding: 6px 13px; border: none; background: transparent;
+    font-size: 11px; font-family: 'Space Mono', monospace;
+    color: var(--text-muted); cursor: pointer; transition: all 0.2s;
+  }
+  .lang-btn.active { background: var(--accent); color: white; }
+  .lang-btn:not(.active):hover { background: var(--surface2); color: var(--text); }
+
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-muted);
+    font-size: 14px; cursor: pointer; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* TABS */
+  .tabs {
+    z-index: 10; display: flex; gap: 6px; padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(238,242,246,0.85); overflow-x: auto; scrollbar-width: none; flex-shrink: 0;
+  }
+  .tab {
+    padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-muted);
+    font-size: 12px; font-family: 'Noto Sans SC', sans-serif;
+    cursor: pointer; white-space: nowrap; transition: all 0.2s;
+  }
+  .tab:hover { border-color: var(--accent); color: var(--text); }
+  .tab.active { background: rgba(91,141,184,0.12); border-color: var(--accent); color: var(--accent); }
+
+  /* CHAT */
+  #chat {
+    flex: 1; overflow-y: auto; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px;
+    z-index: 1; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+
+  .welcome { text-align: center; padding: 24px 16px; animation: up 0.5s ease both; }
+
+  .wtag {
+    display: inline-block; font-family: 'Space Mono', monospace; font-size: 10px;
+    color: var(--accent3); border: 1px solid rgba(74,158,138,0.3);
+    padding: 3px 10px; border-radius: 20px; letter-spacing: .15em; margin-bottom: 12px;
+  }
+
+  .welcome h2 {
+    font-family: 'Space Mono', monospace; font-size: 22px; font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 6px;
+  }
+
+  .welcome .desc { color: var(--text-muted); font-size: 13px; line-height: 1.6; max-width: 300px; margin: 0 auto 4px; }
+  .welcome .sub { font-size: 10px; color: #b0c4d4; font-family: 'Space Mono', monospace; margin-bottom: 18px; }
+
+  .cheatsheet { display: flex; flex-direction: column; gap: 6px; max-width: 360px; margin: 0 auto 18px; text-align: left; }
+  .cs-item {
+    padding: 9px 13px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 9px; display: flex; gap: 10px; align-items: flex-start;
+  }
+  .cs-key { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--accent2); white-space: nowrap; padding-top: 1px; flex-shrink: 0; }
+  .cs-val { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+
+  .quick-prompts { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
+  .qp {
+    padding: 7px 13px; border: 1px solid var(--border); border-radius: 20px;
+    background: var(--surface); color: var(--text-muted);
+    font-size: 12px; cursor: pointer; transition: all 0.2s; font-family: 'Noto Sans SC', sans-serif;
+  }
+  .qp:hover { border-color: var(--accent); color: var(--text); transform: translateY(-1px); }
+
+  /* MESSAGES */
+  .msg { display: flex; gap: 9px; animation: up .25s ease both; max-width: 740px; width: 100%; margin: 0 auto; }
+  .msg.user { flex-direction: row-reverse; }
+
+  .av {
+    width: 28px; height: 28px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-family: 'Space Mono', monospace; font-weight: 700;
+    flex-shrink: 0; margin-top: 2px;
+  }
+  .msg.user .av { background: var(--surface2); color: var(--accent); border: 1px solid var(--border); }
+  .msg.ai .av { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: white; }
+
+  .bubble {
+    padding: 11px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.65;
+    max-width: calc(100% - 43px); word-break: break-word;
+  }
+  .msg.user .bubble { background: var(--surface2); border: 1px solid var(--border); border-top-right-radius: 3px; }
+  .msg.ai .bubble { background: var(--surface); border: 1px solid rgba(91,141,184,.2); border-top-left-radius: 3px; }
+
+  .dots { display: flex; gap: 4px; padding: 3px 0; align-items: center; }
+  .dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: bounce 1.2s ease-in-out infinite; }
+  .dots span:nth-child(2) { animation-delay: .2s; background: var(--accent2); }
+  .dots span:nth-child(3) { animation-delay: .4s; background: var(--accent3); }
+  @keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.5} 30%{transform:translateY(-5px);opacity:1} }
+
+  /* INPUT */
+  .input-area {
+    z-index: 10; padding: 13px 20px 17px;
+    background: rgba(238,242,246,0.95); backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border); flex-shrink: 0;
+  }
+  .input-wrap { max-width: 740px; margin: 0 auto; display: flex; gap: 9px; align-items: flex-end; }
+  textarea {
+    flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 14px; color: var(--text); font-family: 'Noto Sans SC', sans-serif;
+    font-size: 13.5px; line-height: 1.5; resize: none; min-height: 44px; max-height: 130px;
+    outline: none; transition: border-color .2s, box-shadow .2s;
+  }
+  textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,141,184,.08); }
+  textarea::placeholder { color: var(--text-muted); }
+
+  .send {
+    width: 44px; height: 44px; border-radius: 11px; border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; transition: all .2s;
+  }
+  .send:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(91,141,184,.4); }
+  .send:disabled { opacity: .35; cursor: not-allowed; transform: none; }
+  .hint { max-width: 740px; margin: 5px auto 0; font-size: 11px; color: var(--text-muted); font-family: 'Space Mono', monospace; }
+
+  @keyframes up { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+  /* ════════════ ADMIN ════════════ */
+  #lock-screen {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; z-index: 1;
+  }
+  .lock-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 32px 28px; width: 100%; max-width: 320px; text-align: center;
+  }
+  .lock-icon { font-size: 28px; margin-bottom: 10px; }
+  .lock-card h2 { font-family: 'Space Mono', monospace; font-size: 15px; margin-bottom: 4px; }
+  .lock-card p { font-size: 12px; color: var(--text-muted); margin-bottom: 18px; }
+  .pin-input {
+    width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg); font-family: 'Space Mono', monospace; font-size: 20px;
+    letter-spacing: 6px; text-align: center; color: var(--text); outline: none;
+    transition: border-color .2s; margin-bottom: 12px;
+  }
+  .pin-input:focus { border-color: var(--accent); }
+  .lock-btn {
+    width: 100%; padding: 11px; border-radius: 10px; border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white; font-size: 14px; cursor: pointer; transition: all .2s;
+  }
+  .lock-btn:hover { opacity: .9; }
+  .lock-error { font-size: 12px; color: var(--danger); margin-top: 8px; min-height: 16px; }
+
+  #admin-panel {
+    flex: 1; overflow-y: auto; padding: 24px 20px;
+    z-index: 1; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .admin-inner { max-width: 640px; margin: 0 auto; }
+  .admin-section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; margin-bottom: 16px;
+  }
+  .admin-section h3 {
+    font-family: 'Space Mono', monospace; font-size: 12px; font-weight: 700;
+    color: var(--accent); letter-spacing: .05em; margin-bottom: 14px;
+  }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label { display: block; font-size: 11px; color: var(--text-muted); font-family: 'Space Mono', monospace; margin-bottom: 5px; }
+  .field input, .field textarea {
+    width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-family: 'Noto Sans SC', sans-serif;
+    font-size: 13px; outline: none; transition: border-color .2s; resize: vertical;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .field textarea { min-height: 80px; line-height: 1.6; }
+
+  .tag-list { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 8px; }
+  .tag-item {
+    display: flex; align-items: center; gap: 5px; background: var(--surface2);
+    border: 1px solid var(--border); border-radius: 20px; padding: 4px 10px 4px 12px;
+    font-size: 12px; color: var(--text);
+  }
+  .tag-remove {
+    width: 16px; height: 16px; border-radius: 50%; border: none;
+    background: rgba(224,112,112,0.15); color: var(--danger); cursor: pointer;
+    font-size: 11px; display: flex; align-items: center; justify-content: center; transition: background .2s;
+  }
+  .tag-remove:hover { background: rgba(224,112,112,0.3); }
+  .tag-add-row { display: flex; gap: 7px; }
+  .tag-add-row input { flex: 1; min-height: unset; padding: 8px 11px; }
+  .tag-add-btn {
+    padding: 8px 14px; border-radius: 9px; border: 1px solid var(--accent);
+    background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; transition: all .2s; white-space: nowrap;
+  }
+  .tag-add-btn:hover { background: rgba(91,141,184,.1); }
+
+  .save-bar { position: sticky; bottom: 0; padding: 14px 0 0; display: flex; gap: 10px; align-items: center; }
+  .save-main {
+    flex: 1; padding: 12px; border-radius: 11px; border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white; font-size: 14px; cursor: pointer; transition: all .2s;
+  }
+  .save-main:hover { opacity: .9; transform: translateY(-1px); }
+  .save-feedback { font-size: 12px; color: var(--accent3); font-family: 'Space Mono', monospace; opacity: 0; transition: opacity .3s; }
+  .save-feedback.show { opacity: 1; }
+  .logout-btn {
+    padding: 12px 16px; border-radius: 11px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all .2s;
+  }
+  .logout-btn:hover { border-color: var(--danger); color: var(--danger); }
+</style>
+</head>
+<body>
+
+<!-- ═══════ PAGE: DECODER ═══════ -->
+<div class="page active" id="page-decoder">
+  <header>
+    <div class="logo">JCK</div>
+    <div class="header-text">
+      <h1 data-i18n="headerTitle">JCK 翻译器</h1>
+      <p data-i18n="headerSub">给 JCK 朋友们用的 · 帮你读懂她</p>
+    </div>
+    <div class="header-actions">
+      <div class="online"><div class="dot"></div><span data-i18n="online">online</span></div>
+      <button class="icon-btn" onclick="goAdmin()" title="Admin">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Floating language toggle -->
+  <div class="lang-toggle">
+    <button class="lang-btn active" onclick="setLang('zh')">中文</button>
+    <button class="lang-btn" onclick="setLang('en')">EN</button>
+  </div>
+
+  <div class="tabs" id="mode-tabs">
+    <button class="tab active" data-mode="decode" onclick="setTab(this)" data-i18n-tab="decode"></button>
+    <button class="tab" data-mode="mood" onclick="setTab(this)" data-i18n-tab="mood"></button>
+    <button class="tab" data-mode="how" onclick="setTab(this)" data-i18n-tab="how"></button>
+    <button class="tab" data-mode="why" onclick="setTab(this)" data-i18n-tab="why"></button>
+  </div>
+
+  <div id="chat">
+    <div class="welcome" id="welcome">
+      <div class="wtag">JCK DECODER · v3.0</div>
+      <h2 data-i18n="welcomeTitle">读懂 JCK</h2>
+      <p class="desc" data-i18n="welcomeDesc">JCK 说话有点难猜？这里帮你翻译她的意思、读她的状态。</p>
+      <p class="sub">// powered by someone who knows her</p>
+      <div class="cheatsheet" id="cheatsheet"></div>
+      <div class="quick-prompts" id="quick-prompts"></div>
+    </div>
+  </div>
+
+  <div class="input-area">
+    <div class="input-wrap">
+      <textarea id="inp" rows="1" onkeydown="handleKey(event)" oninput="resizeTA(this)"></textarea>
+      <button class="send" id="sendBtn" onclick="send()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+    </div>
+    <div class="hint" data-i18n="inputHint">Enter 发送 · Shift+Enter 换行</div>
+  </div>
+</div>
+
+<!-- ═══════ PAGE: ADMIN ═══════ -->
+<div class="page" id="page-admin">
+  <header>
+    <div class="logo" style="background: linear-gradient(135deg,#6b7db8,#9ab4d4);">ADM</div>
+    <div class="header-text">
+      <h1>Admin · JCK Profile</h1>
+      <p data-i18n="adminSub">只有你能改这里</p>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="goDecoder()" title="Back">←</button>
+    </div>
+  </header>
+
+  <div id="lock-screen">
+    <div class="lock-card">
+      <div class="lock-icon">🔒</div>
+      <h2 data-i18n="lockTitle">Admin 入口</h2>
+      <p data-i18n="lockDesc">输入密码才能进来改</p>
+      <input type="password" class="pin-input" id="pin-input" placeholder="····" maxlength="6"
+        onkeydown="if(event.key==='Enter') checkPin()">
+      <button class="lock-btn" onclick="checkPin()" data-i18n="lockBtn">进入</button>
+      <div class="lock-error" id="lock-error"></div>
+    </div>
+  </div>
+
+  <div id="admin-panel" style="display:none;">
+    <div class="admin-inner">
+
+      <div class="admin-section">
+        <h3>👤 <span data-i18n="a-sec-identity">基本信息</span></h3>
+        <div class="field">
+          <label data-i18n="a-identity-label">身份 / 一句话介绍</label>
+          <input type="text" id="a-identity">
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3>💭 <span data-i18n="a-sec-emotion">情绪密码</span></h3>
+        <div class="field">
+          <label data-i18n="a-meishi-label">"没事" 的真实意思</label>
+          <textarea id="a-meishi" rows="2"></textarea>
+        </div>
+        <div class="field">
+          <label data-i18n="a-quiet-label">安静 / 不回消息</label>
+          <textarea id="a-quiet" rows="2"></textarea>
+        </div>
+        <div class="field">
+          <label data-i18n="a-park-label">去公园发呆</label>
+          <textarea id="a-park" rows="2"></textarea>
+        </div>
+        <div class="field">
+          <label data-i18n="a-extra-emotion-label">其他情绪信号</label>
+          <textarea id="a-emotion-extra" rows="3"></textarea>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3>🥂 <span data-i18n="a-sec-prefs">喜好</span></h3>
+        <div class="field">
+          <label data-i18n="a-drinks-label">喜欢的酒 / 餐厅 / 食物</label>
+          <input type="text" id="a-drinks">
+        </div>
+        <div class="field">
+          <label data-i18n="a-coffee-label">咖啡偏好</label>
+          <input type="text" id="a-coffee">
+        </div>
+        <div class="field">
+          <label data-i18n="a-activities-label">喜欢的活动</label>
+          <div class="tag-list" id="activities-list"></div>
+          <div class="tag-add-row">
+            <input type="text" id="activity-input" onkeydown="if(event.key==='Enter') addTag('activities-list','activity-input')">
+            <button class="tag-add-btn" onclick="addTag('activities-list','activity-input')">+ <span data-i18n="add">加</span></button>
+          </div>
+        </div>
+        <div class="field">
+          <label data-i18n="a-avoid-label">注意事项 / 禁忌</label>
+          <div class="tag-list" id="avoid-list"></div>
+          <div class="tag-add-row">
+            <input type="text" id="avoid-input" onkeydown="if(event.key==='Enter') addTag('avoid-list','avoid-input')">
+            <button class="tag-add-btn" onclick="addTag('avoid-list','avoid-input')">+ <span data-i18n="add">加</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3>✨ <span data-i18n="a-sec-happy">让她开心的方式</span></h3>
+        <div class="tag-list" id="happy-list"></div>
+        <div class="tag-add-row">
+          <input type="text" id="happy-input" onkeydown="if(event.key==='Enter') addTag('happy-list','happy-input')">
+          <button class="tag-add-btn" onclick="addTag('happy-list','happy-input')">+ <span data-i18n="add">加</span></button>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3>📝 <span data-i18n="a-sec-extra">其他补充</span></h3>
+        <div class="field">
+          <textarea id="a-extra" rows="4"></textarea>
+        </div>
+      </div>
+
+      <div class="save-bar">
+        <button class="save-main" onclick="saveProfile()" data-i18n="saveBtn">💾 保存</button>
+        <span class="save-feedback" id="save-feedback" data-i18n="saved">已保存 ✓</span>
+        <button class="logout-btn" onclick="lockAdmin()" data-i18n="logout">退出</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════
+// CONFIG — change password here
+const ADMIN_PIN = '1234';
+// ════════════════════════════════
+
+// ── i18n strings ──
+const I18N = {
+  zh: {
+    headerTitle: 'JCK 翻译器',
+    headerSub: '给 JCK 朋友们用的 · 帮你读懂她',
+    online: 'online',
+    welcomeTitle: '读懂 JCK',
+    welcomeDesc: 'JCK 说话有点难猜？这里帮你翻译她的意思、读她的状态。',
+    inputHint: 'Enter 发送 · Shift+Enter 换行',
+    adminSub: '只有你能改这里',
+    lockTitle: 'Admin 入口',
+    lockDesc: '输入密码才能进来改',
+    lockBtn: '进入',
+    lockErr: '密码不对，再试一次',
+    saveBtn: '💾 保存',
+    saved: '已保存 ✓',
+    logout: '退出',
+    add: '加',
+    'a-sec-identity': '基本信息',
+    'a-identity-label': '身份 / 一句话介绍',
+    'a-sec-emotion': '情绪密码',
+    'a-meishi-label': '"没事" 的真实意思',
+    'a-quiet-label': '安静 / 不回消息',
+    'a-park-label': '去公园发呆',
+    'a-extra-emotion-label': '其他情绪信号',
+    'a-sec-prefs': '喜好',
+    'a-drinks-label': '喜欢的酒 / 餐厅 / 食物',
+    'a-coffee-label': '咖啡偏好',
+    'a-activities-label': '喜欢的活动',
+    'a-avoid-label': '注意事项 / 禁忌',
+    'a-sec-happy': '让她开心的方式',
+    'a-sec-extra': '其他补充',
+    tabs: {
+      decode: '🔍 她说的什么意思',
+      mood:   '🌡️ 她现在什么状态',
+      how:    '💬 我现在应该怎么做',
+      why:    '🤔 她为什么这样',
+    },
+    placeholders: {
+      decode: '说说 JCK 说了什么，我帮你翻译她的意思...',
+      mood:   '描述一下 JCK 现在的状态...',
+      how:    '告诉我情况，我告诉你现在怎么做...',
+      why:    '她做了什么让你不解？说来听听...',
+    },
+    quickPrompts: [
+      ['她说没事但我感觉她有事', '她说没事但感觉有事'],
+      ['她一直不回我消息', '她一直不回我消息'],
+      ['她突然变得很安静', '她突然变得很安静'],
+      ['她说去公园走走，我要跟吗', '她去公园走走，我要跟吗'],
+      ['想让她开心，可以带她去哪', '想让她开心去哪好'],
+    ],
+    csKeys: ['"没事"', '不回消息', '去公园', '让她开心'],
+    aiLangInstruction: '用中文回复，可以中英混搭，casual 语气。',
+  },
+  en: {
+    headerTitle: 'JCK Decoder',
+    headerSub: 'For JCK\'s friends · Understand her better',
+    online: 'online',
+    welcomeTitle: 'Decode JCK',
+    welcomeDesc: 'JCK can be hard to read. This helps you understand what she actually means.',
+    inputHint: 'Enter to send · Shift+Enter for new line',
+    adminSub: 'Only you can edit this',
+    lockTitle: 'Admin Access',
+    lockDesc: 'Enter your password to continue',
+    lockBtn: 'Enter',
+    lockErr: 'Wrong password, try again',
+    saveBtn: '💾 Save',
+    saved: 'Saved ✓',
+    logout: 'Sign out',
+    add: 'Add',
+    'a-sec-identity': 'Identity',
+    'a-identity-label': 'Who is JCK / one-liner',
+    'a-sec-emotion': 'Emotion Code',
+    'a-meishi-label': 'What "I\'m fine" really means',
+    'a-quiet-label': 'When she goes quiet / doesn\'t reply',
+    'a-park-label': 'When she wanders off alone',
+    'a-extra-emotion-label': 'Other emotional signals',
+    'a-sec-prefs': 'Preferences',
+    'a-drinks-label': 'Drinks / restaurants / food',
+    'a-coffee-label': 'Coffee preference',
+    'a-activities-label': 'Favourite activities',
+    'a-avoid-label': 'Things to avoid',
+    'a-sec-happy': 'How to make her happy',
+    'a-sec-extra': 'Anything else',
+    tabs: {
+      decode: '🔍 What did she mean',
+      mood:   '🌡️ What\'s her mood right now',
+      how:    '💬 What should I do',
+      why:    '🤔 Why is she like this',
+    },
+    placeholders: {
+      decode: 'Tell me what JCK said or did, I\'ll translate...',
+      mood:   'Describe how JCK seems right now...',
+      how:    'Tell me the situation, I\'ll tell you what to do...',
+      why:    'What did she do that confused you?',
+    },
+    quickPrompts: [
+      ['She said she\'s fine but I don\'t think she is', 'She said she\'s fine but something feels off'],
+      ['She\'s not replying to my messages', 'She\'s not replying'],
+      ['She suddenly went very quiet', 'She suddenly went quiet'],
+      ['She went to the park alone, should I follow?', 'She went to the park alone'],
+      ['I want to cheer her up, where should I take her?', 'How do I make her happy'],
+    ],
+    csKeys: ['"I\'m fine"', 'Not replying', 'Park alone', 'Make her happy'],
+    aiLangInstruction: 'Reply in English. Keep it casual, like a friend explaining.',
+  }
+};
+
+// ── Default profile ──
+const DEFAULT_PROFILE = {
+  identity: 'She\'s a girl who can seem hard to read at first, but once you get her she\'s actually pretty simple.',
+  meishi: 'She\'s not fine. She\'s waiting for you to come to her, comfort her, give her a hug. She won\'t say "I need you" but she\'s hoping you\'ll show up.',
+  quiet: 'Her emotions got to her and she needs to be alone for a bit. Don\'t bombard her with messages — just send one saying "I\'m here."',
+  park: 'She\'s processing something. Give her space, but let her know you care.',
+  emotionExtra: 'If she\'s quiet, first rule out the basics — is she hungry? Is her phone dead? Not every quiet moment is an emotional one.',
+  drinks: 'Whiskey Sour — especially the one at Bar Brutus, her favourite',
+  coffee: 'Good coffee only, no compromises',
+  activities: ['Walking', 'Daydreaming', 'Gallery hopping & photography'],
+  avoid: ['She gets hot easily — avoid keeping her waiting outside in the sun', 'Don\'t push her to explain herself'],
+  happy: ['Take her to an exhibition, or tell her about a good one you found', 'Take her to Bar Brutus for a Whiskey Sour', 'Find a good café and bring her along', 'Evening walk when the weather\'s nice', 'When she\'s down: just show up. You don\'t need to say much.'],
+  extra: ''
+};
+
+// ── State ──
+let lang = 'zh';
+let adminUnlocked = false;
+let chatMode = 'decode';
+let chatLoading = false;
+let chatHistory = [];
+
+// ── Storage ──
+function loadProfile() {
+  try {
+    const s = localStorage.getItem('jck_profile');
+    return s ? JSON.parse(s) : DEFAULT_PROFILE;
+  } catch { return DEFAULT_PROFILE; }
+}
+
+function saveToStorage(p) {
+  localStorage.setItem('jck_profile', JSON.stringify(p));
+}
+
+// ── Build profile string for system prompt ──
+function buildProfileString(p, language) {
+  const acts = (p.activities || []).join(', ');
+  const avoids = (p.avoid || []).join('; ');
+  const happs = (p.happy || []).map(h => `- ${h}`).join('\n');
+
+  if (language === 'en') {
+    return `
+WHO IS JCK
+${p.identity}
+
+EMOTIONAL CODE
+- "I'm fine" = ${p.meishi}
+- Goes quiet / stops replying = ${p.quiet}
+- Wanders off to the park alone = ${p.park}
+${p.emotionExtra ? `- ${p.emotionExtra}` : ''}
+
+PREFERENCES
+- Drinks: ${p.drinks}
+- Coffee: ${p.coffee}
+- Activities: ${acts}
+${avoids ? `- Avoid: ${avoids}` : ''}
+
+HOW TO MAKE HER HAPPY
+${happs}
+
+HOW SHE WORKS
+- She won't say "I need you" but she wants you to come — it's not a game, it's just how she expresses herself
+- When she disappears emotionally, she needs to process alone — she's not shutting you out
+- "I'm fine" means she doesn't know how to open up yet, not that she's actually fine
+- Sometimes quiet really is just hunger or a dead phone — don't over-interpret
+${p.extra ? `\nADDITIONAL NOTES\n${p.extra}` : ''}
+`.trim();
+  } else {
+    return `
+【JCK 是谁】
+${p.identity}
+
+【情绪密码】
+- 说"没事" = ${p.meishi}
+- 安静/不回消息 = ${p.quiet}
+- 去公园发呆 = ${p.park}
+${p.emotionExtra ? `- ${p.emotionExtra}` : ''}
+
+【喜好】
+- 酒：${p.drinks}
+- 咖啡：${p.coffee}
+- 活动：${acts}
+${avoids ? `- 注意：${avoids}` : ''}
+
+【让她开心的方式】
+${happs}
+
+【行为逻辑】
+- 不会主动说"我需要你"，但希望你来 — 不是玩把戏，是她的表达方式
+- 情绪来了会消失，需要一个人 process，不是在逃避你
+- 说"没事"是因为不知道怎么开口，不是真的没事
+- 安静有时候真的只是饿了或没电，别过度解读
+${p.extra ? `\n【额外说明】\n${p.extra}` : ''}
+`.trim();
+  }
+}
+
+// ── Build system prompts ──
+function buildSystems(profile, language) {
+  const pStr = buildProfileString(profile, language);
+  const t = I18N[language];
+  const langInstr = '回复风格：中英混搭，casual 语气，像朋友在聊天。';
+
+  if (language === 'en') {
+    return {
+      decode: `You are JCK's personal decoder, built for her friends. Help them understand what JCK actually means when she says or does something.\n\n${pStr}\n\nTone: Speak like JCK explaining herself — a little wry, a little exasperated, but genuine. Casual English. End with a concrete suggestion for what the friend should do. ${langInstr}`,
+      mood:   `You are JCK's personal decoder. Help the friend figure out what state or mood JCK is in right now.\n\n${pStr}\n\nGive your best read of the situation and say how to confirm it or respond to it. Tone: like JCK saying "okay here's what's actually going on with me." Casual, direct. ${langInstr}`,
+      how:    `You are JCK's personal decoder. Help the friend figure out what to do or say right now, or how to cheer JCK up.\n\n${pStr}\n\nGive specific, actionable advice — exact words they can say, places to go based on her preferences. Tone: like JCK teaching her friend how to treat her. A bit dry but warm. ${langInstr}`,
+      why:    `You are JCK's personal decoder. Help the friend understand why JCK behaves a certain way.\n\n${pStr}\n\nExplain the logic behind her behaviour so the friend genuinely gets it. Tone: like JCK doing a little confessional — "okay fine, here's why I'm like this." ${langInstr}`,
+    };
+  } else {
+    return {
+      decode: `你是 JCK 的专属翻译器，给她的朋友用。帮朋友解读 JCK 说的话或行为背后的真实意思。\n\n${pStr}\n\n语气风格：像 JCK 在解释自己，带点无奈感。中英混搭，casual，直接，不废话。给出解读后给朋友一个具体建议。`,
+      mood:   `你是 JCK 的专属翻译器，帮朋友判断 JCK 现在是什么状态/心情。\n\n${pStr}\n\n帮朋友判断 JCK 的当下状态，给出最可能的解读，说明怎么确认和应对。语气像 JCK 在说"其实我现在是这个状态"，中英混搭，直接。`,
+      how:    `你是 JCK 的专属翻译器，帮朋友知道现在应该怎么做/说什么，或者怎么让 JCK 开心。\n\n${pStr}\n\n给朋友具体的行动建议，说清楚应该说什么、做什么。如果是约出去，根据她的喜好给具体推荐。语气像 JCK 在教朋友怎么对待自己，中英混搭，直接带点无奈但真心。`,
+      why:    `你是 JCK 的专属翻译器，帮朋友理解 JCK 为什么会有某个行为或反应。\n\n${pStr}\n\n解释 JCK 行为背后的原因，帮朋友真正理解她。语气像 JCK 在解释自己，中英混搭，带点无奈但真实。`,
+    };
+  }
+}
+
+// ── Apply i18n to DOM ──
+function applyLang(l) {
+  lang = l;
+  const t = I18N[l];
+
+  // toggle buttons
+  document.querySelectorAll('.lang-btn').forEach(b => {
+    b.classList.toggle('active', b.textContent.trim().toLowerCase() === (l === 'zh' ? '中文' : 'en'));
+  });
+
+  // data-i18n elements
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.dataset.i18n;
+    if (t[key]) el.textContent = t[key];
+  });
+
+  // tabs
+  document.querySelectorAll('[data-i18n-tab]').forEach(el => {
+    const key = el.dataset.i18nTab;
+    if (t.tabs[key]) el.textContent = t.tabs[key];
+  });
+
+  // input placeholder
+  document.getElementById('inp').placeholder = t.placeholders[chatMode];
+
+  // re-render dynamic parts
+  const profile = loadProfile();
+  renderCheatsheet(profile, l);
+  renderQuickPrompts(l);
+}
+
+function setLang(l) {
+  applyLang(l);
+  // clear chat history when switching so AI context is clean
+  chatHistory = [];
+}
+
+// ── Cheat sheet ──
+function renderCheatsheet(profile, l) {
+  const cs = document.getElementById('cheatsheet');
+  if (!cs) return;
+  const t = I18N[l];
+  const keys = t.csKeys;
+  const vals = [
+    profile.meishi,
+    profile.quiet,
+    profile.park,
+    (profile.happy || []).slice(0, 3).join(' · '),
+  ];
+  cs.innerHTML = keys.map((k, i) => `
+    <div class="cs-item">
+      <span class="cs-key">${k}</span>
+      <span class="cs-val">${vals[i]}</span>
+    </div>`).join('');
+}
+
+// ── Quick prompts ──
+function renderQuickPrompts(l) {
+  const qp = document.getElementById('quick-prompts');
+  if (!qp) return;
+  qp.innerHTML = I18N[l].quickPrompts.map(([q, label]) =>
+    `<button class="qp" onclick="sendQ('${q.replace(/'/g,"\\'")}')"> ${label}</button>`
+  ).join('');
+}
+
+// ── Navigation ──
+function goAdmin() {
+  document.getElementById('page-decoder').classList.remove('active');
+  document.getElementById('page-admin').classList.add('active');
+  if (!adminUnlocked) {
+    document.getElementById('lock-screen').style.display = 'flex';
+    document.getElementById('admin-panel').style.display = 'none';
+    setTimeout(() => document.getElementById('pin-input').focus(), 100);
+  }
+}
+
+function goDecoder() {
+  document.getElementById('page-admin').classList.remove('active');
+  document.getElementById('page-decoder').classList.add('active');
+}
+
+// ── Admin lock ──
+function checkPin() {
+  const val = document.getElementById('pin-input').value;
+  if (val === ADMIN_PIN) {
+    adminUnlocked = true;
+    document.getElementById('lock-screen').style.display = 'none';
+    document.getElementById('admin-panel').style.display = 'block';
+    document.getElementById('lock-error').textContent = '';
+    loadAdminFields();
+  } else {
+    document.getElementById('lock-error').textContent = I18N[lang].lockErr;
+    document.getElementById('pin-input').value = '';
+    document.getElementById('pin-input').focus();
+  }
+}
+
+function lockAdmin() {
+  adminUnlocked = false;
+  document.getElementById('pin-input').value = '';
+  document.getElementById('lock-error').textContent = '';
+  document.getElementById('lock-screen').style.display = 'flex';
+  document.getElementById('admin-panel').style.display = 'none';
+  goDecoder();
+}
+
+// ── Tags ──
+function renderTags(listId, items) {
+  const el = document.getElementById(listId);
+  if (!el) return;
+  el.innerHTML = (items || []).map((item, i) => `
+    <div class="tag-item">${item}
+      <button class="tag-remove" onclick="removeTag('${listId}',${i})">×</button>
+    </div>`).join('');
+}
+
+function removeTag(listId, idx) {
+  const keyMap = { 'activities-list': 'activities', 'avoid-list': 'avoid', 'happy-list': 'happy' };
+  const p = loadProfile();
+  p[keyMap[listId]].splice(idx, 1);
+  saveToStorage(p); renderTags(listId, p[keyMap[listId]]);
+}
+
+function addTag(listId, inputId) {
+  const keyMap = { 'activities-list': 'activities', 'avoid-list': 'avoid', 'happy-list': 'happy' };
+  const input = document.getElementById(inputId);
+  const val = input.value.trim();
+  if (!val) return;
+  const p = loadProfile();
+  if (!p[keyMap[listId]]) p[keyMap[listId]] = [];
+  p[keyMap[listId]].push(val);
+  saveToStorage(p); renderTags(listId, p[keyMap[listId]]);
+  input.value = ''; input.focus();
+}
+
+// ── Admin fields ──
+function loadAdminFields() {
+  const p = loadProfile();
+  document.getElementById('a-identity').value = p.identity || '';
+  document.getElementById('a-meishi').value = p.meishi || '';
+  document.getElementById('a-quiet').value = p.quiet || '';
+  document.getElementById('a-park').value = p.park || '';
+  document.getElementById('a-emotion-extra').value = p.emotionExtra || '';
+  document.getElementById('a-drinks').value = p.drinks || '';
+  document.getElementById('a-coffee').value = p.coffee || '';
+  document.getElementById('a-extra').value = p.extra || '';
+  renderTags('activities-list', p.activities);
+  renderTags('avoid-list', p.avoid);
+  renderTags('happy-list', p.happy);
+}
+
+function saveProfile() {
+  const p = loadProfile();
+  p.identity = document.getElementById('a-identity').value;
+  p.meishi = document.getElementById('a-meishi').value;
+  p.quiet = document.getElementById('a-quiet').value;
+  p.park = document.getElementById('a-park').value;
+  p.emotionExtra = document.getElementById('a-emotion-extra').value;
+  p.drinks = document.getElementById('a-drinks').value;
+  p.coffee = document.getElementById('a-coffee').value;
+  p.extra = document.getElementById('a-extra').value;
+  saveToStorage(p);
+  renderCheatsheet(p, lang);
+  const fb = document.getElementById('save-feedback');
+  fb.classList.add('show');
+  setTimeout(() => fb.classList.remove('show'), 2000);
+}
+
+// ── Chat ──
+function setTab(btn) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  chatMode = btn.dataset.mode;
+  document.getElementById('inp').placeholder = I18N[lang].placeholders[chatMode];
+}
+
+function resizeTA(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 130) + 'px';
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+}
+
+function sendQ(text) {
+  document.getElementById('inp').value = text;
+  send();
+}
+
+function fmt(text) {
+  text = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\n/g, '<br>');
+  return text;
+}
+
+function addMsg(role, content) {
+  const w = document.getElementById('welcome');
+  if (w) w.remove();
+  const chat = document.getElementById('chat');
+  const wrap = document.createElement('div');
+  wrap.className = `msg ${role}`;
+  const av = document.createElement('div');
+  av.className = 'av';
+  av.textContent = role === 'user' ? 'YOU' : 'JCK';
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  if (role === 'ai') b.innerHTML = fmt(content);
+  else b.textContent = content;
+  wrap.appendChild(av); wrap.appendChild(b);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function showThinking() {
+  const chat = document.getElementById('chat');
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ai'; wrap.id = 'thinking';
+  const av = document.createElement('div'); av.className = 'av'; av.textContent = 'JCK';
+  const b = document.createElement('div'); b.className = 'bubble';
+  b.innerHTML = '<div class="dots"><span></span><span></span><span></span></div>';
+  wrap.appendChild(av); wrap.appendChild(b);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function send() {
+  if (chatLoading) return;
+  const inp = document.getElementById('inp');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = ''; inp.style.height = 'auto';
+  chatLoading = true;
+  document.getElementById('sendBtn').disabled = true;
+  addMsg('user', text);
+  chatHistory.push({ role: 'user', content: text });
+  showThinking();
+
+  const profile = loadProfile();
+  const systems = buildSystems(profile, lang);
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systems[chatMode],
+        messages: chatHistory
+      })
+    });
+    const data = await res.json();
+    const reply = data.content?.[0]?.text || (lang === 'zh' ? '出了点问题，再试一次？' : 'Something went wrong, try again?');
+    document.getElementById('thinking')?.remove();
+    chatHistory.push({ role: 'assistant', content: reply });
+    addMsg('ai', reply);
+  } catch {
+    document.getElementById('thinking')?.remove();
+    addMsg('ai', lang === 'zh' ? '网络有点问题，稍后再试。' : 'Network issue, please try again.');
+  }
+
+  chatLoading = false;
+  document.getElementById('sendBtn').disabled = false;
+  inp.focus();
+}
+
+// ── Init ──
+(function init() {
+  const profile = loadProfile();
+  applyLang('zh');
+  document.getElementById('inp').placeholder = I18N['zh'].placeholders['decode'];
+})();
+</script>
+</body>
+</html>
